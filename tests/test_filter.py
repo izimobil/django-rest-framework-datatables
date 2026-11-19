@@ -133,7 +133,7 @@ class TestFilterTestCase(TestCase):
 
     @override_settings(ROOT_URLCONF=__name__)
     def test_lookup_not_allowed_ordering(self):
-        response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=artist&columns[0][name]=artist__pk&columns[0][orderable]=true&order[0][column]=0&order[0][dir]=desc')
+        response = self.client.get('/api/lookups/default/?format=datatables&keep=name&columns[0][data]=artist&columns[0][name]=artist__pk&columns[0][orderable]=true&order[0][column]=0&order[0][dir]=desc')
         result = response.json()
         self.assertEqual(result['data'][0]['name'], 'Abbey Road')
 
