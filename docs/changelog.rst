@@ -1,6 +1,15 @@
 Changelog
 =========
 
+Version 0.8.0 (unreleased):
+---------------------------
+
+- Security fix (GHSA-hv6c-v6mv-rj44): the builtin ``DatatablesFilterBackend`` only filters and orders on lookups matching the readable fields of the view's serializer. Columns using other lookups are ignored and a warning is logged.
+- New view attribute ``datatables_lookup_fields`` to allow additional lookups, or every lookup with ``'__all__'``.
+- New setting ``REST_FRAMEWORK_DATATABLES = {'LOOKUP_FIELDS': '__all__'}`` to restore the previous behaviour for all views (not recommended).
+
+**Upgrading**: if a column using a lookup that is not a serializer field (for example a ``name`` pointing to a ``SerializerMethodField`` or to a non serialized field) stops being searchable or orderable, add its lookup to ``datatables_lookup_fields``.
+
 Version 0.7.2 (2024-06-14):
 ---------------------------
 

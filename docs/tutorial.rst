@@ -107,6 +107,7 @@ albums/views.py:
     class AlbumViewSet(viewsets.ModelViewSet):
         queryset = Album.objects.all().order_by('rank')
         serializer_class = AlbumSerializer
+        datatables_lookup_fields = ('genres__name',)
 
 urls.py:
 
@@ -370,6 +371,35 @@ If you need more complex filtering and ordering, you can always implement your o
 .. important::
 
     To sum up, for **foreign keys and relations** you need to specify a **name for the column** otherwise filtering and ordering will not work.
+
+
+Allowed lookups
+~~~~~~~~~~~~~~~
+
+The ``name`` (or ``data``) of a column is sent by the client, so the builtin filter backend only accepts lookups matching the readable fields of the view's serializer, nested serializers included. For example, with the ``AlbumSerializer`` of the :doc:`example app <example-app>`, ``rank``, ``name``, ``year``, ``artist``, ``artist.id`` and ``artist.name`` are allowed.
+
+A column using any other lookup is neither searchable nor orderable and a warning is logged. This prevents clients from filtering or ordering on fields that are not exposed by your API (for example the password hash of a related user), which would allow them to guess their values.
+
+To allow other lookups, for example for a ``SerializerMethodField`` like ``genres`` above or for ``artist__year``, list them in the ``datatables_lookup_fields`` attribute of your view:
+
+.. code:: python
+
+    class AlbumViewSet(viewsets.ModelViewSet):
+        queryset = Album.objects.all().order_by('rank')
+        serializer_class = AlbumSerializer
+        datatables_lookup_fields = ('genres__name', 'artist__year')
+
+Setting ``datatables_lookup_fields`` to ``'__all__'`` disables the check for a view, and you can disable it for all views in your settings:
+
+.. code:: python
+
+    REST_FRAMEWORK_DATATABLES = {
+        'LOOKUP_FIELDS': '__all__',
+    }
+
+.. warning::
+
+    With ``'__all__'``, clients can filter and order on any field reachable from your queryset, including fields of related models that your API does not expose. Only use it for trusted clients.
 
 
 You can see this code live by running the :doc:`example app <example-app>`.
