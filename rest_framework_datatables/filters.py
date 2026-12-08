@@ -6,6 +6,7 @@ from functools import reduce
 from django.conf import settings
 from django.db.models import Q
 from rest_framework.filters import BaseFilterBackend
+from rest_framework.relations import ManyRelatedField, SlugRelatedField
 from rest_framework.serializers import ListSerializer, Serializer
 
 from .utils import get_param
@@ -44,13 +45,19 @@ def get_serializer_lookups(serializer, prefix=''):
     for field in serializer.fields.values():
         if getattr(field, 'write_only', False):
             continue
-        child = field.child if isinstance(field, ListSerializer) else field
+        child = field
+        if isinstance(field, ListSerializer):
+            child = field.child
+        elif isinstance(field, ManyRelatedField):
+            child = field.child_relation
         if field.source == '*':
             if isinstance(child, Serializer):
                 lookups |= get_serializer_lookups(child, prefix)
             continue
         path = prefix + field.source.replace('.', '__')
         lookups.add(path)
+        if isinstance(child, SlugRelatedField):
+            lookups.add(path + '__' + child.slug_field.replace('.', '__'))
         if isinstance(child, Serializer):
             lookups |= get_serializer_lookups(child, path + '__')
     return lookups

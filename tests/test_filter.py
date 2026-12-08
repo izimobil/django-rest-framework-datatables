@@ -6,6 +6,7 @@ from django.urls import path
 from django.test.utils import override_settings
 from django.test import TestCase
 
+from rest_framework import serializers
 from rest_framework.generics import ListAPIView
 from rest_framework.test import (
     APIClient,
@@ -15,6 +16,16 @@ from rest_framework_datatables.pagination import (
     DatatablesLimitOffsetPagination,
 )
 from rest_framework_datatables.filters import DatatablesFilterBackend
+
+
+class AlbumSlugSerializer(serializers.ModelSerializer):
+    artist = serializers.SlugRelatedField(slug_field='name', read_only=True)
+    genres = serializers.SlugRelatedField(
+        slug_field='name', many=True, read_only=True)
+
+    class Meta:
+        model = Album
+        fields = ('rank', 'name', 'artist', 'genres')
 
 
 class CustomFilterBackend(BaseFilterBackend):
@@ -56,6 +67,9 @@ class TestFilterTestCase(TestCase):
 
     class TestAPIView5(TestAPIView4):
         datatables_lookup_fields = '__all__'
+
+    class TestAPIView6(TestAPIView4):
+        serializer_class = AlbumSlugSerializer
 
     fixtures = ['test_data']
 
@@ -110,6 +124,17 @@ class TestFilterTestCase(TestCase):
         lookups = get_serializer_lookups(AlbumSerializer())
         expected = {'rank', 'name', 'year', 'artist', 'artist__id', 'artist__name'}
         self.assertEqual(lookups, expected)
+
+    def test_serializer_lookups_slug_related_field(self):
+        lookups = get_serializer_lookups(AlbumSlugSerializer())
+        expected = {'rank', 'name', 'artist', 'artist__name', 'genres', 'genres__name'}
+        self.assertEqual(lookups, expected)
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_allowed_by_slug_related_field(self):
+        response = self.client.get('/api/lookups/slug/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (4, 15))
 
     @override_settings(ROOT_URLCONF=__name__)
     def test_lookup_not_allowed_search(self):
@@ -168,4 +193,5 @@ urlpatterns = [
     path('api/filter/albums/', TestFilterTestCase.TestAPIView3.as_view()),
     path('api/lookups/default/', TestFilterTestCase.TestAPIView4.as_view()),
     path('api/lookups/all/', TestFilterTestCase.TestAPIView5.as_view()),
+    path('api/lookups/slug/', TestFilterTestCase.TestAPIView6.as_view()),
 ]
