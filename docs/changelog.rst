@@ -1,8 +1,10 @@
 Changelog
 =========
 
-Version 0.8.0 (unreleased):
+Version 0.8.0 (2026-12-15):
 ---------------------------
+
+**This release fixes a high severity vulnerability (CVE-2026-127144, GHSA-hv6c-v6mv-rj44) allowing clients to infer the values of fields not exposed by the API. All users are strongly encouraged to upgrade.**
 
 - Security fix (GHSA-hv6c-v6mv-rj44): the builtin ``DatatablesFilterBackend`` only filters and orders on lookups matching the readable fields of the view's serializer. Columns using other lookups are ignored and a warning is logged.
 - New view attribute ``datatables_lookup_fields`` to allow additional lookups, or every lookup with ``'__all__'``.
