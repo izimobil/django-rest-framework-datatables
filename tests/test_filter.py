@@ -12,6 +12,7 @@ from rest_framework.test import (
     APIClient,
 )
 from rest_framework.filters import BaseFilterBackend
+from rest_framework.views import APIView
 from rest_framework_datatables.pagination import (
     DatatablesLimitOffsetPagination,
 )
@@ -26,6 +27,25 @@ class AlbumSlugSerializer(serializers.ModelSerializer):
     class Meta:
         model = Album
         fields = ('rank', 'name', 'artist', 'genres')
+
+
+class GenreNameSerializer(serializers.Serializer):
+    name = serializers.CharField()
+
+
+class AlbumDetailsSerializer(serializers.Serializer):
+    rank = serializers.IntegerField()
+    year = serializers.IntegerField()
+
+
+class AlbumNestedSerializer(serializers.ModelSerializer):
+    genres = GenreNameSerializer(many=True, read_only=True)
+    details = AlbumDetailsSerializer(source='*', read_only=True)
+    secret = serializers.CharField(write_only=True)
+
+    class Meta:
+        model = Album
+        fields = ('name', 'genres', 'details', 'secret')
 
 
 class CustomFilterBackend(BaseFilterBackend):
@@ -129,6 +149,25 @@ class TestFilterTestCase(TestCase):
         lookups = get_serializer_lookups(AlbumSlugSerializer())
         expected = {'rank', 'name', 'artist', 'artist__name', 'genres', 'genres__name'}
         self.assertEqual(lookups, expected)
+
+    def test_serializer_lookups_nested(self):
+        lookups = get_serializer_lookups(AlbumNestedSerializer())
+        expected = {'name', 'genres', 'genres__name', 'rank', 'year'}
+        self.assertEqual(lookups, expected)
+
+    def test_lookup_fields_string(self):
+        view = self.TestAPIView4()
+        view.datatables_lookup_fields = 'genres__name'
+        lookups = DatatablesFilterBackend().get_lookup_fields(view)
+        self.assertEqual(lookups, ('genres__name',))
+
+    def test_view_serializer(self):
+        backend = DatatablesFilterBackend()
+        self.assertIsNone(backend.get_view_serializer(ListAPIView()))
+        self.assertIsNone(backend.get_view_serializer(APIView()))
+        view = APIView()
+        view.serializer_class = AlbumSerializer
+        self.assertIsInstance(backend.get_view_serializer(view), AlbumSerializer)
 
     @override_settings(ROOT_URLCONF=__name__)
     def test_lookup_allowed_by_slug_related_field(self):
