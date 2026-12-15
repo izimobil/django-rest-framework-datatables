@@ -134,6 +134,20 @@ An example of Datatable
     </body>
     </html>
 
+Allowed lookups
+~~~~~~~~~~~~~~~
+
+The builtin filter backend only filters and orders on lookups matching the readable fields of your serializer. Other lookups, for example ``genres__name`` when ``genres`` is a ``SerializerMethodField``, must be allowed in the ``datatables_lookup_fields`` attribute of your view:
+
+.. code:: python
+
+    class AlbumViewSet(viewsets.ModelViewSet):
+        queryset = Album.objects.all().order_by('rank')
+        serializer_class = AlbumSerializer
+        datatables_lookup_fields = ('genres__name',)
+
+See the `documentation <https://django-rest-framework-datatables.readthedocs.io/en/latest/tutorial.html#allowed-lookups>`_ for details.
+
 Example project
 ---------------
 

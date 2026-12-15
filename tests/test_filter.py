@@ -1,10 +1,12 @@
 from albums.models import Album
 from albums.serializers import AlbumSerializer
+from rest_framework_datatables.filters import get_serializer_lookups
 
 from django.urls import path
 from django.test.utils import override_settings
 from django.test import TestCase
 
+from rest_framework import serializers
 from rest_framework.generics import ListAPIView
 from rest_framework.test import (
     APIClient,
@@ -14,6 +16,16 @@ from rest_framework_datatables.pagination import (
     DatatablesLimitOffsetPagination,
 )
 from rest_framework_datatables.filters import DatatablesFilterBackend
+
+
+class AlbumSlugSerializer(serializers.ModelSerializer):
+    artist = serializers.SlugRelatedField(slug_field='name', read_only=True)
+    genres = serializers.SlugRelatedField(
+        slug_field='name', many=True, read_only=True)
+
+    class Meta:
+        model = Album
+        fields = ('rank', 'name', 'artist', 'genres')
 
 
 class CustomFilterBackend(BaseFilterBackend):
@@ -41,9 +53,23 @@ class TestFilterTestCase(TestCase):
     class TestAPIView3(ListAPIView):
         serializer_class = AlbumSerializer
         filter_backends = [DatatablesFilterBackend]
+        datatables_lookup_fields = ('genres.name',)
 
         def get_queryset(self):
             return Album.objects.all()
+
+    class TestAPIView4(ListAPIView):
+        serializer_class = AlbumSerializer
+        filter_backends = [DatatablesFilterBackend]
+
+        def get_queryset(self):
+            return Album.objects.all()
+
+    class TestAPIView5(TestAPIView4):
+        datatables_lookup_fields = '__all__'
+
+    class TestAPIView6(TestAPIView4):
+        serializer_class = AlbumSlugSerializer
 
     fixtures = ['test_data']
 
@@ -94,8 +120,78 @@ class TestFilterTestCase(TestCase):
         result = response.json()
         self.assertEqual((result['recordsFiltered'], result['recordsTotal']), expected)
 
+    def test_serializer_lookups(self):
+        lookups = get_serializer_lookups(AlbumSerializer())
+        expected = {'rank', 'name', 'year', 'artist', 'artist__id', 'artist__name'}
+        self.assertEqual(lookups, expected)
+
+    def test_serializer_lookups_slug_related_field(self):
+        lookups = get_serializer_lookups(AlbumSlugSerializer())
+        expected = {'rank', 'name', 'artist', 'artist__name', 'genres', 'genres__name'}
+        self.assertEqual(lookups, expected)
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_allowed_by_slug_related_field(self):
+        response = self.client.get('/api/lookups/slug/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (4, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_not_allowed_search(self):
+        with self.assertLogs('rest_framework_datatables.filters', 'WARNING'):
+            response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (15, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_not_allowed_global_search(self):
+        response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=artist&columns[0][name]=artist__password&columns[0][searchable]=true&search[value]=^a&search[regex]=true')
+        result = response.json()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (15, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_not_allowed_in_multiple_names(self):
+        response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=name&columns[0][name]=name,genres__name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (15, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_not_allowed_ordering(self):
+        response = self.client.get('/api/lookups/default/?format=datatables&keep=name&columns[0][data]=artist&columns[0][name]=artist__pk&columns[0][orderable]=true&order[0][column]=0&order[0][dir]=desc')
+        result = response.json()
+        self.assertEqual(result['data'][0]['name'], 'Abbey Road')
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_allowed_by_serializer(self):
+        response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=artist.name&columns[0][name]=artist.name&columns[0][searchable]=true&columns[0][search][value]=Beatles')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (5, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_allowed_by_view(self):
+        response = self.client.get('/api/filter/albums/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (4, 15))
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_lookup_all_allowed_by_view(self):
+        response = self.client.get('/api/lookups/all/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (4, 15))
+
+    @override_settings(ROOT_URLCONF=__name__, REST_FRAMEWORK_DATATABLES={'LOOKUP_FIELDS': '__all__'})
+    def test_lookup_all_allowed_by_settings(self):
+        response = self.client.get('/api/lookups/default/?format=datatables&columns[0][data]=genres&columns[0][name]=genres.name&columns[0][searchable]=true&columns[0][search][value]=Blues')
+        result = response.json()
+        self.assertEqual((result['recordsFiltered'], result['recordsTotal']), (4, 15))
+
+
 urlpatterns = [
     path('api/additionalorderby/', TestFilterTestCase.TestAPIView.as_view()),
     path('api/multiplefilterbackends/', TestFilterTestCase.TestAPIView2.as_view()),
     path('api/filter/albums/', TestFilterTestCase.TestAPIView3.as_view()),
+    path('api/lookups/default/', TestFilterTestCase.TestAPIView4.as_view()),
+    path('api/lookups/all/', TestFilterTestCase.TestAPIView5.as_view()),
+    path('api/lookups/slug/', TestFilterTestCase.TestAPIView6.as_view()),
 ]

@@ -30,6 +30,8 @@ def get_album_options():
 class AlbumViewSet(viewsets.ModelViewSet):
     queryset = Album.objects.all().order_by('rank')
     serializer_class = AlbumSerializer
+    # genres is a SerializerMethodField, its lookup must be allowed explicitly
+    datatables_lookup_fields = ('genres__name',)
 
     def get_options(self):
         return get_album_options()

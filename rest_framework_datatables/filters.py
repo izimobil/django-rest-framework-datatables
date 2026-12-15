@@ -1,11 +1,19 @@
+import logging
 import operator
 import re
 from functools import reduce
 
+from django.conf import settings
 from django.db.models import Q
 from rest_framework.filters import BaseFilterBackend
+from rest_framework.relations import ManyRelatedField, SlugRelatedField
+from rest_framework.serializers import ListSerializer, Serializer
 
 from .utils import get_param
+
+logger = logging.getLogger(__name__)
+
+ALL_LOOKUPS = '__all__'
 
 
 def is_valid_regex(regex):
@@ -29,6 +37,30 @@ def f_search_q(f, search_value, search_regex=False):
             for x in f['name']:
                 qs.append(Q(**{'%s__icontains' % x: search_value}))
     return reduce(operator.or_, qs, Q())
+
+
+def get_serializer_lookups(serializer, prefix=''):
+    """return the ORM lookups matching the readable fields of a serializer"""
+    lookups = set()
+    for field in serializer.fields.values():
+        if getattr(field, 'write_only', False):
+            continue
+        child = field
+        if isinstance(field, ListSerializer):
+            child = field.child
+        elif isinstance(field, ManyRelatedField):
+            child = field.child_relation
+        if field.source == '*':
+            if isinstance(child, Serializer):
+                lookups |= get_serializer_lookups(child, prefix)
+            continue
+        path = prefix + field.source.replace('.', '__')
+        lookups.add(path)
+        if isinstance(child, SlugRelatedField):
+            lookups.add(path + '__' + child.slug_field.replace('.', '__'))
+        if isinstance(child, Serializer):
+            lookups |= get_serializer_lookups(child, path + '__')
+    return lookups
 
 
 class DatatablesBaseFilterBackend(BaseFilterBackend):
@@ -70,7 +102,7 @@ class DatatablesBaseFilterBackend(BaseFilterBackend):
             # along the commas.
             field = {
                 'name': [
-                    n.lstrip() for n in name.replace('.', '__').split(',')
+                    n.strip() for n in name.replace('.', '__').split(',')
                 ],
                 'data': data,
                 'searchable': get_param(
@@ -120,6 +152,59 @@ class DatatablesBaseFilterBackend(BaseFilterBackend):
             i += 1
         return ret
 
+    def get_lookup_fields(self, view):
+        """return the view's extra allowed lookups or '__all__'"""
+        default = getattr(
+            settings, 'REST_FRAMEWORK_DATATABLES', {}
+        ).get('LOOKUP_FIELDS', ())
+        lookups = getattr(view, 'datatables_lookup_fields', default)
+        if isinstance(lookups, str) and lookups != ALL_LOOKUPS:
+            lookups = (lookups,)
+        return lookups
+
+    def get_view_serializer(self, view):
+        if hasattr(view, 'get_serializer'):
+            try:
+                return view.get_serializer()
+            except AssertionError:
+                return None
+        serializer_class = getattr(view, 'serializer_class', None)
+        if serializer_class is None:
+            return None
+        return serializer_class(context={'view': view})
+
+    def get_allowed_lookups(self, request, view):
+        """return the set of lookups clients may filter or order on, or None
+        if every lookup is allowed"""
+        lookups = self.get_lookup_fields(view)
+        if lookups == ALL_LOOKUPS:
+            return None
+        allowed = {lookup.replace('.', '__') for lookup in lookups}
+        serializer = self.get_view_serializer(view)
+        if serializer is not None:
+            allowed |= get_serializer_lookups(serializer)
+        return allowed
+
+    def restrict_fields(self, request, view, fields):
+        """make columns using a lookup that is not allowed unsearchable and
+        unorderable"""
+        allowed = self.get_allowed_lookups(request, view)
+        if allowed is None:
+            return fields
+        for field in fields:
+            if not (field['searchable'] or field['orderable']):
+                continue
+            rejected = [n for n in field.get('name', ()) if n not in allowed]
+            if rejected:
+                logger.warning(
+                    '%s: column %r ignored, lookup(s) %r not allowed. '
+                    'Add them to datatables_lookup_fields to allow them.',
+                    view.__class__.__name__, field['data'], rejected
+                )
+                field['searchable'] = False
+                field['orderable'] = False
+        return fields
+
     def set_count_before(self, view, total_count):
         # set the queryset count as an attribute of the view for later
         # TODO: find a better way than this hack
@@ -150,6 +235,11 @@ class DatatablesFilterBackend(DatatablesBaseFilterBackend):
     """
     Filter that works with datatables params.
     """
+
+    def parse_datatables_query(self, request, view):
+        ret = super().parse_datatables_query(request, view)
+        ret['fields'] = self.restrict_fields(request, view, ret['fields'])
+        return ret
 
     def filter_queryset(self, request, queryset, view):
         """filter the queryset
