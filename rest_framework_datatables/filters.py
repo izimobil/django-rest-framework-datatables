@@ -141,7 +141,7 @@ class DatatablesBaseFilterBackend(BaseFilterBackend):
                 break
             try:
                 field = fields[int(idx)]
-            except IndexError:
+            except (IndexError, ValueError):
                 i += 1
                 continue
             if not field['orderable']:
