@@ -176,3 +176,29 @@ class DatatablesRendererTestCase(TestCase):
             self.assertEqual(True, False, "Value expected; did not occur.")
         except ValueError as e:
             self.assertEqual(e.__str__(), "Duplicate key found: recordsTotal")
+
+    def test_render_non_integer_draw_falls_back_to_one(self):
+        obj = [{'foo': 'bar'}]
+        renderer = DatatablesRenderer()
+        view = APIView()
+        request = view.initialize_request(
+            self.factory.get('/api/foo/?format=datatables&draw=abc')
+        )
+        content = renderer.render(obj, 'application/json', {'request': request, 'view': view})
+        expected = {
+            'recordsTotal': 1,
+            'recordsFiltered': 1,
+            'data': [{'foo': 'bar'}],
+            'draw': 1
+        }
+        self.assertEqual(json.loads(content.decode('utf-8')), expected)
+
+    def test_render_missing_draw_falls_back_to_one(self):
+        obj = [{'foo': 'bar'}]
+        renderer = DatatablesRenderer()
+        view = APIView()
+        request = view.initialize_request(
+            self.factory.get('/api/foo/?format=datatables')
+        )
+        content = renderer.render(obj, 'application/json', {'request': request, 'view': view})
+        self.assertEqual(json.loads(content.decode('utf-8'))['draw'], 1)

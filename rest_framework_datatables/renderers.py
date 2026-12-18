@@ -39,7 +39,10 @@ class DatatablesRenderer(JSONRenderer):
         else:
             new_data = data
         # add datatables "draw" parameter
-        new_data['draw'] = int(get_param(request, 'draw', '1'))
+        try:
+            new_data['draw'] = int(get_param(request, 'draw', '1'))
+        except (TypeError, ValueError):
+            new_data['draw'] = 1
 
         serializer_class = None
         if hasattr(view, 'get_serializer_class'):
