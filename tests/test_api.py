@@ -342,6 +342,20 @@ class TestApiTestCase(TestCase):
         result = response.json()
         self.assertEqual((result['recordsFiltered'], result['recordsTotal'], result['data'][0]['artist_name']), expected)
 
+    def test_ordering_skips_non_numeric_column_index(self):
+        response = self.client.get('/api/albums/', {
+            'format': 'datatables',
+            'columns[0][data]': 'artist_name',
+            'columns[0][name]': 'artist__name',
+            'columns[0][orderable]': 'true',
+            'order[0][column]': 'abc',
+            'order[0][dir]': 'asc',
+            'order[1][column]': '0',
+            'order[1][dir]': 'desc',
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['data'][0]['artist_name'], 'The Velvet Underground')
+
     def test_ordering_bad_column_index(self):
         response = self.client.get('/api/albums/?format=datatables&length=10&columns[0][data]=artist_name&columns[0][name]=artist__name&columns[0][orderable]=true&order[0][column]=8&order[0][dir]=desc')
         expected = (15, 15, 'The Beatles')
